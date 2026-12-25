@@ -3,7 +3,7 @@
 // The live feed never waits for a model. bowl() looks the line up by a hash of the ball's facts and
 // falls back to a plain sentence. Because the engine is deterministic, prepare() can work out the
 // coming balls and have their lines written, 20 to a request, before they are bowled. The demo cycles
-// through six fixtures, so each line is paid for once: about 75 requests in all, not 33,000 a day.
+// through six fixtures, so each line is paid for once: about 75 requests in all, not 36,000 a day.
 import { query, pool } from './db.js';
 import { publish } from './bus.js';
 import { askJson, cachePut, hash, llmEnabled } from './llm.js';

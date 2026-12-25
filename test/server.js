@@ -35,7 +35,7 @@ export async function fan(api) {
 export function listen(base, query) {
   const ws = new WebSocket(`${base.replace('http', 'ws')}/ws?${query}`);
   const got = [];
-  ws.onmessage = (m) => got.push({ ...JSON.parse(m.data), at: Date.now() });
+  ws.onmessage = (m) => got.push({ ...JSON.parse(m.data), heardAt: Date.now() });
   return { ws, got, balls: () => got.filter((m) => m.type === 'ball'), close: () => ws.close() };
 }
 export const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
