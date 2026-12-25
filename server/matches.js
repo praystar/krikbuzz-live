@@ -23,6 +23,8 @@ const wire = (r) => ({ matchId: r.match_id, seq: r.seq, ...r.data, commentary: r
 export const ballsSince = async (id, since) =>
   (await query('select * from balls where match_id = $1 and seq > $2 order by seq', [id, since])).map(wire);
 
+const latest = new Map(); // match -> { seq, state } after the last ball bowled here
+
 /**
  * Bowls one ball. The row lock on the match is what keeps this correct:
  *  - seq has no gaps or repeats, even if two instances call this together;
@@ -33,15 +35,20 @@ export const ballsSince = async (id, since) =>
 export async function bowl(id, { outcome, minGapMs = 0 } = {}) {
   const done = await transaction(async (q) => {
     const [m] = await q(
-      `select *, coalesce(extract(epoch from clock_timestamp() - last_ball_at) * 1000, 1e9)::float8 as gap
+      `select seq, coalesce(extract(epoch from clock_timestamp() - last_ball_at) * 1000, 1e9)::float8 as gap
        from matches where id = $1 for update`, [id]);
     if (!m || m.gap < minGapMs) return null;
-    const { state, ball } = nextBall(m.state, SEED, outcome);
+    // Reading the state back for every ball costs over 2 GB a month, much of a free database's
+    // allowance, so reuse our copy unless another instance has bowled since.
+    const copy = latest.get(id);
+    const before = copy?.seq === m.seq ? copy.state : (await q('select state from matches where id = $1', [id]))[0].state;
+    const { state, ball } = nextBall(before, SEED, outcome);
+    ball.at = new Date().toISOString();
     const facts = factsOf(ball);
     const key = keyOf(facts);
     const [cached] = await q('select value from llm_cache where key = $1', [key]);
-    const [row] = await q('insert into balls values ($1, $2, $3, $4, $5, $6, $7) returning *',
-      [id, m.seq + 1, ball.innings, ball, cached?.value ?? templateLine(facts), cached ? 'ai' : 'auto', key]);
+    const row = { match_id: id, seq: m.seq + 1, data: ball, commentary: cached?.value ?? templateLine(facts), commentary_source: cached ? 'ai' : 'auto' };
+    await q('insert into balls values ($1, $2, $3, $4, $5, $6, $7)', [id, row.seq, ball.innings, ball, row.commentary, row.commentary_source, key]);
     await q('update matches set state = $2, seq = seq + 1, last_ball_at = clock_timestamp() where id = $1', [id, state]);
     let scored = false;
     if (ball.overEnd) scored = await scoreOver(q, id, ball);
@@ -49,6 +56,7 @@ export async function bowl(id, { outcome, minGapMs = 0 } = {}) {
     return { state, ball: wire(row), scored };
   });
   if (!done) return null;
+  latest.set(id, { seq: done.ball.seq, state: done.state });
   publish({ ...done.ball, match: publicMatch(done.state) });
   if (done.scored) publish({ type: 'leaderboard', matchId: id, innings: done.ball.innings, over: done.ball.over, runs: done.ball.overRuns, leaderboard: await leaderboard(id) });
   return done;
