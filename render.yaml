@@ -1,0 +1,19 @@
+# Render Blueprint. Values marked "sync: false" are asked for in the dashboard and never stored here.
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - { key: NODE_VERSION, value: '22' }
+      - { key: DATABASE_URL, sync: false }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: ADMIN_EMAIL, sync: false }
+      - { key: ADMIN_PASSWORD, sync: false }
+      - { key: LLM_API_KEY, sync: false }
+      - { key: LLM_BASE_URL, value: 'https://generativelanguage.googleapis.com/v1beta/openai' }
+      - { key: LLM_MODELS, value: 'gemini-3.1-flash-lite,gemini-3.6-flash' }
