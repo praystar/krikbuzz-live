@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { freshDatabase, start, client, fan, listen, until, sleep } from './server.js';
 
-let mode = 'good';
+let mode = 'down'; // until a test is listening, or the first lines would be written unseen
 let calls = 0;
 const model = http.createServer(async (req, res) => {
   calls++;
@@ -37,6 +37,9 @@ const ask = async (question) => (await api('POST', '/api/matches/demo/ask', { qu
 
 test('commentary: the first line is upgraded in place, later balls arrive with theirs', async () => {
   const live = listen(server.base, 'matchId=demo&since=0');
+  await until(() => live.balls().length, 'a ball');
+  assert.equal(live.balls()[0].commentarySource, 'auto', 'with the model down, balls still have a line');
+  mode = 'good';
   await until(() => live.got.find((m) => m.type === 'commentary' && m.text.startsWith('AI:')), 'an upgraded line');
   await until(() => live.balls().filter((b) => b.commentarySource === 'ai').length > 3, 'balls that arrive with AI lines');
   live.close();
