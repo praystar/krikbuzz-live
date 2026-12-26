@@ -8,7 +8,7 @@ const KEEP = 250; // balls held for the feed
 function reduce(s, m) {
   switch (m.type) {
     case 'reset': return m.state;
-    case 'match': return { ...s, match: m.match, savedAt: Date.now() };
+    case 'match': return m.match.seq < (s.balls[0]?.seq ?? 0) ? s : { ...s, match: m.match, savedAt: Date.now() };
     case 'ball': {
       if (m.seq <= (s.balls[0]?.seq ?? 0)) return s; // already shown
       const { match, ...ball } = m;

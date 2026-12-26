@@ -1,6 +1,6 @@
 // The WebSocket hub: sends every ball to every connected fan, in order, with no gaps.
 import { WebSocketServer } from 'ws';
-import { ballsSince, getRow, getMatch } from './matches.js';
+import { ballsSince, getRow, matchView } from './matches.js';
 import { onEvent } from './bus.js';
 
 const MAX_BUFFER = 1_000_000; // a fan this far behind is dropped, then reconnects and replays
@@ -8,13 +8,14 @@ const MAX_BUFFER = 1_000_000; // a fan this far behind is dropped, then reconnec
 export function attachHub(server) {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 1024 });
   const rooms = new Map(); // matchId -> { clients: Set, seq: newest seq this instance has heard }
-  const loading = new Map(); // shares one database read between fans who need the same balls
+  const loading = new Map(); // reads in progress, shared by fans who need the same thing
 
-  const load = (id, since) => {
-    const key = `${id}:${since}`;
-    if (!loading.has(key)) loading.set(key, ballsSince(id, since).then((balls) => balls.map((b) => [b.seq, JSON.stringify(b)])).finally(() => loading.delete(key)));
+  const share = (key, read) => {
+    if (!loading.has(key)) loading.set(key, read().finally(() => loading.delete(key)));
     return loading.get(key);
   };
+  const load = (id, since) => share(`${id}:${since}`, async () => (await ballsSince(id, since)).map((b) => [b.seq, JSON.stringify(b)]));
+  const row = (id) => share(id, () => getRow(id));
   const send = (ws, text) => {
     if (ws.readyState !== ws.OPEN) return;
     if (ws.bufferedAmount > MAX_BUFFER) return ws.terminate();
@@ -61,19 +62,20 @@ export function attachHub(server) {
     const id = params.get('matchId') ?? 'demo';
     const since = params.get('since');
     try {
-      const row = await getRow(id);
-      if (!row) return ws.close(4404, 'No such match');
+      const match = await row(id);
+      if (!match) return ws.close(4404, 'No such match');
       const room = rooms.get(id) ?? { clients: new Set(), seq: 0 };
       rooms.set(id, room);
-      room.seq = Math.max(room.seq, row.seq);
+      room.seq = Math.max(room.seq, match.seq);
       ws.matchId = id;
-      // No usable "since" means live only. A seq from the future (a reset database) counts as none.
-      ws.last = /^\d+$/.test(since ?? '') && Number(since) <= room.seq ? Number(since) : room.seq;
+      // No usable "since" means live only. So does a seq well past ours, which means the database was reset.
+      // A seq just past ours is fine: a shared read can be a ball behind.
+      ws.last = /^\d+$/.test(since ?? '') && Number(since) <= room.seq + 5 ? Number(since) : room.seq;
       ws.on('close', () => { room.clients.delete(ws); if (!room.clients.size) rooms.delete(id); });
       if (ws.readyState !== ws.OPEN) return;
       room.clients.add(ws);
       await catchUp(ws, room);
-      send(ws, JSON.stringify({ type: 'match', matchId: id, match: await getMatch(id) }));
+      send(ws, JSON.stringify({ type: 'match', matchId: id, match: matchView(await row(id)) }));
     } catch (e) {
       console.error('connect failed:', e.message);
       ws.close(1011, 'Try again');
