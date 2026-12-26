@@ -1,6 +1,6 @@
 // Everything that reads or changes a match in the database.
 import { query, transaction } from './db.js';
-import { publish } from './bus.js';
+import { publish, onEvent } from './bus.js';
 import { newMatch, nextBall, publicMatch, isOpen, points } from './engine.js';
 import { factsOf, keyOf, templateLine } from './commentary.js';
 
@@ -12,7 +12,7 @@ export async function seedMatches() {
     await query('insert into matches (id, title, state) values ($1, $2, $3) on conflict do nothing', [id, title, newMatch(1, fixture)]);
 }
 
-const matchView = (m) => ({
+export const matchView = (m) => ({
   id: m.id, title: m.title, status: m.last_ball_at ? 'live' : 'upcoming', seq: m.seq, lastBallAt: m.last_ball_at, ...publicMatch(m.state),
 });
 export const listMatches = async () => (await query("select * from matches order by id <> 'demo', id")).map(matchView);
@@ -35,7 +35,7 @@ const latest = new Map(); // match -> { seq, state } after the last ball bowled 
 export async function bowl(id, { outcome, minGapMs = 0 } = {}) {
   const done = await transaction(async (q) => {
     const [m] = await q(
-      `select seq, coalesce(extract(epoch from clock_timestamp() - last_ball_at) * 1000, 1e9)::float8 as gap
+      `select seq, clock_timestamp() as now, coalesce(extract(epoch from clock_timestamp() - last_ball_at) * 1000, 1e9)::float8 as gap
        from matches where id = $1 for update`, [id]);
     if (!m || m.gap < minGapMs) return null;
     // Reading the state back for every ball costs over 2 GB a month, much of a free database's
@@ -49,7 +49,7 @@ export async function bowl(id, { outcome, minGapMs = 0 } = {}) {
     const [cached] = await q('select value from llm_cache where key = $1', [key]);
     const row = { match_id: id, seq: m.seq + 1, data: ball, commentary: cached?.value ?? templateLine(facts), commentary_source: cached ? 'ai' : 'auto' };
     await q('insert into balls values ($1, $2, $3, $4, $5, $6, $7)', [id, row.seq, ball.innings, ball, row.commentary, row.commentary_source, key]);
-    await q('update matches set state = $2, seq = seq + 1, last_ball_at = clock_timestamp() where id = $1', [id, state]);
+    await q('update matches set state = $2, seq = seq + 1, last_ball_at = $3 where id = $1', [id, state, m.now]);
     let scored = false;
     if (ball.overEnd) scored = await scoreOver(q, id, ball);
     if (ball.inningsEnd) await q('delete from balls where match_id = $1 and innings <= $2', [id, ball.innings - KEEP_INNINGS]);
@@ -95,21 +95,30 @@ export const leaderboard = (id) => query(
 
 export const summaries = (id) => query('select innings, data from summaries where match_id = $1 order by innings desc limit 6', [id]);
 
-/** Keeps the demo match moving. Safe to run on every instance: minGapMs lets only one of them bowl. */
+/**
+ * Keeps the demo match moving. Safe to run on every instance: minGapMs lets only one of them bowl.
+ * Time runs from the start of one ball to the start of the next, so a slow database does not slow the match.
+ */
 export function runDemo(onBall, gap = Number(process.env.BALL_MS ?? 2400)) {
   let busy = false;
   let last = 0;
+  // A ball bowled by another instance: wait our turn instead of asking the database again and again.
+  onEvent((e) => { if (e.type === 'ball' && e.matchId === 'demo' && latest.get('demo')?.seq !== e.seq) last = Math.max(last, Date.parse(e.at)); });
   const timer = setInterval(async () => {
-    if (busy || Date.now() - last < gap - 100) return;
+    const now = Date.now();
+    if (busy || now - last < gap) return;
     busy = true;
     try {
-      const done = await bowl('demo', { minGapMs: gap });
-      if (done) { last = Date.now(); onBall(done); }
+      // The check under the lock is a little shorter than the gap, to allow for network jitter.
+      const done = await bowl('demo', { minGapMs: gap * 0.9 });
+      last = done ? now : Date.now() - gap + 300;
+      if (done) onBall(done);
     } catch (e) {
       console.error('demo ball failed, retrying:', e.message);
+      last = Date.now() - gap + 300;
     } finally {
       busy = false;
     }
-  }, 100);
+  }, 50);
   return () => clearInterval(timer);
 }
