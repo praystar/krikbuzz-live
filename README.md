@@ -44,7 +44,7 @@ Both are created at start. The admin comes from `ADMIN_EMAIL` and `ADMIN_PASSWOR
 | --- | --- | --- |
 | M1 Auth and roles | Done | Contract tests |
 | M2 Live feed and scorecard | Done | Recount of 5,000 balls, contract tests |
-| M3 Realtime and replay | Done | Contract tests, 50-client check run locally |
+| M3 Realtime and replay | Done | Contract tests, 50-client check run locally and on the live site |
 | M4 Predictions and leaderboard | Done | Contract tests, including races |
 | M5 Chat, rate limit, moderation | Done | Contract tests, fake LLM |
 | M6 Commentary and Ask the match | Done | Unit tests, fake LLM that lies, stalls and fails |
@@ -94,7 +94,7 @@ Send `Authorization: Bearer <token>` where marked. Errors are `{ "error": "..." 
 
 ## AI usage log
 
-**AI that helped build this.** Claude (Anthropic) was used throughout, on 25 and 26 December 2026.
+**AI that helped build this.** An AI coding assistant was used throughout, on 25 and 26 December 2026.
 
 | Part | What the AI did |
 | --- | --- |
