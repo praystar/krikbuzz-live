@@ -28,6 +28,46 @@ flowchart LR
 | `server/grounding.js` | The check on text an LLM writes |
 | `web/src/useMatch.js` | Client connection, reconnect and offline copy |
 
+## Data model
+
+```mermaid
+erDiagram
+  matches ||--o{ balls : has
+  matches ||--o{ predictions : has
+  matches ||--o{ chat : has
+  matches ||--o{ summaries : has
+  users ||--o{ predictions : makes
+  users ||--o{ chat : writes
+  users { bigint id PK
+    text email UK
+    text pass "scrypt hash"
+    text role "fan or admin" }
+  matches { text id PK
+    int seq "newest ball"
+    jsonb state "full scorecard" }
+  balls { text match_id PK
+    int seq PK
+    int innings
+    jsonb data
+    text commentary }
+  predictions { text match_id PK
+    bigint user_id PK
+    int innings PK
+    int over PK
+    text bucket
+    int points "null until scored" }
+  chat { bigint id PK
+    text text
+    text status "pending, ok or blocked" }
+  summaries { text match_id PK
+    int innings PK
+    jsonb data }
+```
+
+Three small tables stand alone: `llm_cache` (written lines and queries), `push_subs` (wicket alerts) and `settings` (push keys).
+
+`matches.state` repeats what the balls already say. It saves replaying an innings to bowl the next ball or show a score, and both are written in one transaction, so they cannot disagree.
+
 ## A ball, start to finish
 
 `bowl()` runs one transaction: lock the match row, work out the ball, insert it as `seq + 1`, save the new state, and if the over ended, score its predictions. After the commit it publishes the ball.
@@ -68,6 +108,18 @@ The demo cycles through six fixtures, so about 75 requests cover all of it. The 
 ## Chat
 
 The rate limit is a count in Postgres under a per-user lock, so it holds across instances and parallel requests. Blocked messages count. Moderation runs a word list first (English and romanised Hindi, with common disguises), then the LLM. If the LLM fails, the list alone decides: chat stays up, with weaker moderation.
+
+## Trade-offs
+
+| Choice | Gain | Cost |
+| --- | --- | --- |
+| Postgres row lock, not a queue or an elected leader | One mechanism gives order, locking and failover | Every ball and prediction for a match waits on one row |
+| Ask the match uses fixed queries | Numbers cannot be invented | Questions outside those queries are refused |
+| A repeatable simulator with six fixtures | Commentary fits a free LLM quota | Matches repeat |
+| Each live ball carries the scorecard | Simple client that corrects itself | About 3 KB a ball, the first limit at scale |
+| Moderation falls back to the word list | Chat survives an LLM failure | Subtle abuse can get through meanwhile |
+| Only 10 innings of balls are kept | Fits a free database | A fan away for an hour cannot replay it all |
+| One service for web, API and WebSocket | One thing to deploy, no cross-origin setup | They cannot be scaled separately |
 
 ## Security
 

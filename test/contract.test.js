@@ -29,6 +29,11 @@ test('sign up, log in, and the ways they fail', async () => {
   assert.equal((await api('POST', '/api/auth/login', { email: { $ne: 1 }, password: 1 })).status, 400);
 });
 
+test('the test login in the README works, and is only a fan', async () => {
+  const { status, body } = await api('POST', '/api/auth/login', { email: 'fan@example.com', password: 'fan-demo-123' });
+  assert.deepEqual([status, body.user.role], [200, 'fan']);
+});
+
 test('roles are enforced on the server', async () => {
   const { token } = await fan(api);
   assert.equal((await api('POST', '/api/matches/demo/simulate', {})).status, 401);

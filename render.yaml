@@ -1,7 +1,7 @@
 # Render Blueprint. Values marked "sync: false" are asked for in the dashboard and never stored here.
 services:
   - type: web
-    name: krikbuzz-live
+    name: krikbuzz-live-praystar
     runtime: node
     plan: free
     region: singapore

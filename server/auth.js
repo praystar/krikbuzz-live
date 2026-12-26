@@ -32,10 +32,11 @@ export async function login({ email, password }) {
   const ok = await checkPassword(password, u?.pass ?? DUMMY);
   return u && ok ? session(u) : null;
 }
-export async function seedAdmin(email, password) {
+/** Creates or resets a known account at boot: the admin, and the public test fan in the README. */
+export async function seedUser(email, password, name, role) {
   if (!email || !password) return;
-  await query(`insert into users (email, name, pass, role) values ($1, 'Admin', $2, 'admin')
-    on conflict (email) do update set role = 'admin', pass = excluded.pass`, [email.toLowerCase(), await hashPassword(password)]);
+  await query(`insert into users (email, name, pass, role) values ($1, $2, $3, $4)
+    on conflict (email) do update set role = excluded.role, pass = excluded.pass`, [email.toLowerCase(), name, await hashPassword(password), role]);
 }
 
 /** Middleware. The role is read from the database each time, never trusted from the token. */
