@@ -3,7 +3,12 @@ import pg from 'pg';
 const local = /@(localhost|127\.0\.0\.1|postgres)[:/]/.test(process.env.DATABASE_URL ?? '');
 export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
-  max: Number(process.env.DB_POOL ?? 8),
+  // Two instances overlap during a deploy, and Supabase's free session pooler allows 15 connections.
+  max: Number(process.env.DB_POOL ?? 6),
+  // Opening a connection to a database in another region takes about a second, which is enough to make
+  // a ball late. So connections are opened at start (see warmUp) and kept.
+  idleTimeoutMillis: 0,
+  keepAlive: true,
   connectionTimeoutMillis: 8000,
   // Hosted Postgres is encrypted. Its certificate is not checked, because Supabase signs with its own CA.
   ssl: local || process.env.DB_SSL === 'off' ? false : { rejectUnauthorized: false },
@@ -11,6 +16,9 @@ export const pool = new pg.Pool({
 pool.on('error', (e) => console.error('idle database client failed:', e.message)); // the pool replaces it
 
 export const query = async (sql, params) => (await pool.query(sql, params)).rows;
+
+/** Opens every connection in the pool, so that no fan's request or ball waits for one. */
+export const warmUp = () => Promise.all(Array.from({ length: pool.options.max }, () => pool.query('select pg_sleep(0.3)')));
 
 export async function transaction(work) {
   const client = await pool.connect();

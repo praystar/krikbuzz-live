@@ -2,7 +2,7 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import compression from 'compression';
-import { migrate, pool } from './db.js';
+import { migrate, pool, warmUp } from './db.js';
 import { connectBus } from './bus.js';
 import { requireUser, signup, login, seedUser } from './auth.js';
 import * as matches from './matches.js';
@@ -15,6 +15,7 @@ import { initPush, pushKey, pushWicket, subscribe, unsubscribe } from './push.js
 import { BUCKETS, OUTCOMES, OVERS } from './engine.js';
 
 await migrate();
+await warmUp();
 await matches.seedMatches();
 await seedUser('fan@example.com', 'fan-demo-123', 'Test Fan', 'fan'); // public on purpose: see the README
 await seedUser(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD, 'Admin', 'admin');
