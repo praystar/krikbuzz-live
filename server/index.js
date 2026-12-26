@@ -4,7 +4,7 @@ import express from 'express';
 import compression from 'compression';
 import { migrate, pool } from './db.js';
 import { connectBus } from './bus.js';
-import { requireUser, signup, login, seedAdmin } from './auth.js';
+import { requireUser, signup, login, seedUser } from './auth.js';
 import * as matches from './matches.js';
 import * as chat from './chat.js';
 import { attachHub } from './hub.js';
@@ -16,7 +16,8 @@ import { BUCKETS, OUTCOMES, OVERS } from './engine.js';
 
 await migrate();
 await matches.seedMatches();
-await seedAdmin(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD);
+await seedUser('fan@example.com', 'fan-demo-123', 'Test Fan', 'fan'); // public on purpose: see the README
+await seedUser(process.env.ADMIN_EMAIL, process.env.ADMIN_PASSWORD, 'Admin', 'admin');
 await initPush();
 await connectBus(process.env.REDIS_URL);
 
@@ -105,7 +106,7 @@ app.post('/api/matches/:id/ask', requireUser(), limit(20, 60, (req) => req.user.
   res.json({ ...(await askMatch(req.body.question.trim(), req.match.state)), asOfSeq: req.match.seq });
 });
 
-app.post('/api/matches/:id/simulate', requireUser('admin'), async (req, res) => {
+app.post('/api/matches/:id/simulate', requireUser('admin'), limit(60, 60, (req) => req.user.id), async (req, res) => {
   const { outcome, balls = 1 } = req.body ?? {};
   if (outcome !== undefined && !OUTCOMES.includes(String(outcome))) return bad(res, `"outcome" must be one of ${OUTCOMES.join(', ')}`);
   if (!Number.isInteger(balls) || balls < 1 || balls > 12) return bad(res, '"balls" must be 1 to 12');
